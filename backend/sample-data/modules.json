@@ -1,0 +1,12 @@
+[
+  {"id": "login", "name": "Login", "description": "User authentication and access control."},
+  {"id": "dashboard", "name": "Dashboard", "description": "Home dashboard and analytics overview."},
+  {"id": "catalog", "name": "Product Catalog", "description": "Product browsing, search, and listing."},
+  {"id": "cart", "name": "Shopping Cart", "description": "Cart management and item summaries."},
+  {"id": "checkout", "name": "Checkout", "description": "Order placement, payment, and confirmation."},
+  {"id": "orders", "name": "Orders", "description": "User order history and tracking."},
+  {"id": "account", "name": "Account Management", "description": "User profile, settings, and preferences."},
+  {"id": "support", "name": "Customer Support", "description": "Help center, tickets, and communication."},
+  {"id": "promotions", "name": "Promotions & Offers", "description": "Coupons, discounts, and marketing campaigns."},
+  {"id": "analytics", "name": "Analytics & Reporting", "description": "Business metrics and reporting dashboards."}
+]

@@ -1,0 +1,24 @@
+E-commerce Portal Business Requirement Document (BRD)
+
+Overview:
+The portal must support B2C sales, user account management, product catalog browsing, promotions, and customer support. The solution should be mobile-friendly and highly secure.
+
+Modules:
+1. Login - Multi-factor authentication, user session management, password reset, and SSO integration.
+2. Dashboard - Role-based analytics cards, quick actions, conversion metrics, and notifications.
+3. Product Catalog - Advanced search, category filters, product detail pages, inventory visibility, and related items.
+4. Shopping Cart - Add/remove items, quantity updates, coupon codes, shipping estimates, and cart persistence.
+5. Checkout - Payment gateway integration, address validation, order summary, taxes, and order confirmation.
+6. Orders - Order history, reorder button, shipment tracking, invoices, and return process.
+7. Account Management - Profile editing, password change, saved addresses, payment methods, and notification settings.
+8. Customer Support - Knowledge base, live chat, ticket submission, order inquiry, and feedback collection.
+9. Promotions & Offers - Coupon creation, deal banners, flash sales, loyalty rewards, and personalization.
+10. Analytics & Reporting - Sales dashboards, customer behavior, product performance, and alerts.
+
+Key Acceptance Criteria:
+- User login must be protected with MFA and secure session timeouts.
+- Checkout must support at least three payment methods and handle payment failures.
+- Product search must return relevant results within 200ms for standard queries.
+- The portal must display consistent UI across desktop and mobile devices.
+- Orders should be searchable by order number, status, date range, and customer.
+- Support tickets must provide email confirmations and priority routing.
