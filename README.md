@@ -56,6 +56,42 @@ Serverless endpoints under `api/`:
 - **Vercel-ready serverless routes**:
   - `api/*.js` endpoints for serverless deployment
 
+## Prerequisites — API Key Setup
+
+You need two free API keys before running the app.
+
+### 1. Groq API Key (LLM)
+
+1. Go to [console.groq.com](https://console.groq.com) and sign up / log in.
+2. Navigate to **API Keys** in the left sidebar.
+3. Click **Create API Key**, give it a name, and copy the key.
+4. Free tier includes generous rate limits — no credit card required.
+
+### 2. Pinecone API Key + Index Setup (Vector DB)
+
+#### Get the API key
+1. Go to [app.pinecone.io](https://app.pinecone.io) and sign up / log in.
+2. Navigate to **API Keys** under your project.
+3. Click **Create API Key**, copy the key and note your **Environment** (e.g. `us-east-1-aws`).
+
+#### Create the index
+1. In the Pinecone console, click **Indexes → Create Index**.
+2. Fill in:
+   | Field | Value |
+   |-------|-------|
+   | **Index name** | `rag-test-cases` |
+   | **Dimension** | `1024` |
+   | **Metric** | `cosine` |
+3. Select your preferred cloud region and click **Create Index**.
+4. Wait ~1 minute for the index to become **Ready**.
+
+> The index name must match the `PINECONE_INDEX` env var (default: `rag-test-cases`).
+> The dimension **must be 1024** — the app uses the `multilingual-e5-large` embedding model.
+
+### 3. Quick start without .env (Vercel / Web)
+
+If using the hosted Vercel deployment, simply open the app, click **Setup**, and enter both API keys directly in the UI. No environment variables needed — keys are sent per-request and never stored on the server.
+
 ## Local Setup
 
 1. Copy `.env.example` to `.env`:
