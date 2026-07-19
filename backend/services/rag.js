@@ -1,26 +1,29 @@
 import dotenv from 'dotenv'
 import axios from 'axios'
+import { embedText, upsertVectors, queryVectors } from './vectorStore.js'
 
 dotenv.config()
 
-const MISTRAL_API_KEY = process.env.MISTRAL_API_KEY
-const MISTRAL_API_BASE = process.env.MISTRAL_API_BASE || 'https://api.mistral.ai'
-const MISTRAL_EMBED_MODEL = process.env.MISTRAL_EMBED_MODEL || 'mistral-embeddings'
+const DEFAULT_PROVIDER_CONFIG = {
+  groqApiKey: process.env.GROQ_API_KEY,
+  groqApiBase: process.env.GROQ_API_BASE || 'https://api.groq.com/openai/v1',
+  groqLlmModel: process.env.GROQ_LLM_MODEL || 'llama-3.3-70b-versatile',
+  pineconeApiKey: process.env.PINECONE_API_KEY || '',
+  pineconeIndex: process.env.PINECONE_INDEX || 'rag-test-cases',
+  pineconeNamespace: process.env.PINECONE_NAMESPACE || 'default'
+}
 
-const GROQ_API_KEY = process.env.GROQ_API_KEY
-const GROQ_API_BASE = process.env.GROQ_API_BASE || 'https://api.groq.com/openai/v1'
-const GROQ_LLM_MODEL = process.env.GROQ_LLM_MODEL || 'llama-3.3-70b-versatile'
-
-const vectorStore = []
-
-function cosineSimilarity(a, b) {
-  let dot = 0, magA = 0, magB = 0
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i]
-    magA += a[i] * a[i]
-    magB += b[i] * b[i]
+function resolveProviderConfig(providerConfig = {}) {
+  return {
+    ...DEFAULT_PROVIDER_CONFIG,
+    ...providerConfig,
+    groqApiKey: providerConfig.groqApiKey || DEFAULT_PROVIDER_CONFIG.groqApiKey,
+    pineconeApiKey: providerConfig.pineconeApiKey || DEFAULT_PROVIDER_CONFIG.pineconeApiKey,
+    pineconeIndex: providerConfig.pineconeIndex || DEFAULT_PROVIDER_CONFIG.pineconeIndex,
+    pineconeNamespace: providerConfig.pineconeNamespace || DEFAULT_PROVIDER_CONFIG.pineconeNamespace,
+    groqApiBase: providerConfig.groqApiBase || DEFAULT_PROVIDER_CONFIG.groqApiBase,
+    groqLlmModel: providerConfig.groqLlmModel || DEFAULT_PROVIDER_CONFIG.groqLlmModel
   }
-  return dot / (Math.sqrt(magA) * Math.sqrt(magB))
 }
 
 function chunkText(text, chunkSize = 500, overlap = 100) {
@@ -32,76 +35,107 @@ function chunkText(text, chunkSize = 500, overlap = 100) {
   return chunks.filter(c => c.trim().length > 0)
 }
 
-async function embedText(text) {
-  if (!MISTRAL_API_KEY) throw new Error('MISTRAL_API_KEY is not set')
-  const response = await axios.post(
-    `${MISTRAL_API_BASE}/v1/embeddings`,
-    { model: MISTRAL_EMBED_MODEL, input: text },
-    { headers: { Authorization: `Bearer ${MISTRAL_API_KEY}` } }
-  )
-  return response.data.data[0].embedding
+function normalizeChunk(chunk) {
+  return chunk.replace(/\s+/g, ' ').trim()
 }
 
-async function ingestRequirements(text) {
-  const chunks = chunkText(text)
-  for (const chunk of chunks) {
-    const vector = await embedText(chunk)
-    vectorStore.push({ text: chunk, vector })
+async function ingestRequirements(text, providerConfig = {}) {
+  if (!text || !text.trim()) {
+    return 0
   }
-  console.log(`Ingested ${chunks.length} chunks into vector store (${vectorStore.length} total)`)
+
+  const config = resolveProviderConfig(providerConfig)
+  if (!config.pineconeApiKey) {
+    throw new Error('PINECONE_API_KEY is not set. Please add it in Setup or in your .env file. Get a free key at https://app.pinecone.io')
+  }
+
+  const chunks = chunkText(text)
+  const vectors = []
+
+  for (let i = 0; i < chunks.length; i++) {
+    const normalizedChunk = normalizeChunk(chunks[i])
+    if (!normalizedChunk) continue
+    const embedding = await embedText(normalizedChunk, config)
+    vectors.push({
+      id: `chunk-${Date.now()}-${i}`,
+      values: embedding,
+      metadata: { text: normalizedChunk }
+    })
+  }
+
+  if (vectors.length > 0) {
+    await upsertVectors(vectors, config)
+  }
+
+  console.log(`Ingested ${vectors.length} chunks into Pinecone index "${config.pineconeIndex}"`)
+  return vectors.length
 }
 
-async function searchSimilarRequirements(query) {
-  if (vectorStore.length === 0) return []
-  const queryEmbedding = await embedText(query)
-  const scored = vectorStore.map(item => ({
-    ...item,
-    score: cosineSimilarity(queryEmbedding, item.vector)
-  }))
-  scored.sort((a, b) => b.score - a.score)
-  return scored.slice(0, 5)
+async function searchSimilarRequirements(query, providerConfig = {}) {
+  const config = resolveProviderConfig(providerConfig)
+  if (!config.pineconeApiKey) return []
+
+  const queryEmbedding = await embedText(query, config, 'query')
+  const results = await queryVectors(queryEmbedding, 5, config)
+  return results
 }
 
-async function generateTestCases(query, modules, sampleText, vectorResults) {
-  if (!GROQ_API_KEY) throw new Error('GROQ_API_KEY is not set')
+async function generateResponse(query, modules, sampleText, vectorResults, providerConfig = {}) {
+  const config = resolveProviderConfig(providerConfig)
+  if (!config.groqApiKey) throw new Error('GROQ_API_KEY is not set. Please add it in Setup or in your .env file.')
   const contextText = vectorResults.map((item, idx) => `Context ${idx + 1}: ${item.text}`).join('\n\n')
-  const moduleList = modules.map((mod) => `- ${mod.name}: ${mod.description}`).join('\n')
-  const prompt = `You are a test case generation engine for an e-commerce portal. Use the following requirement context and the listed modules to write a set of concise, numbered test cases.
+  const wantsTestCases = /test\s*case/i.test(query)
+  let prompt
+  if (wantsTestCases) {
+    const moduleList = modules.map((mod) => `- ${mod.name}: ${mod.description}`).join('\n')
+    prompt = `You are a test case generation engine. Use the requirement context below to generate test cases.
 
 Modules:
 ${moduleList}
 
-User request: ${query}
-
-Relevant context:
+Retrieved context:
 ${contextText}
 
-Sample requirement content:
-${sampleText}
+User request: ${query}
 
-Generate 500 test cases in markdown table format with columns: TC ID | Title | Priority | Preconditions | Steps | Expected Result. Cover positive, negative, boundary, and edge scenarios across all modules.`
-  const response = await axios.post(
-    `${GROQ_API_BASE}/chat/completions`,
-    {
-      model: GROQ_LLM_MODEL,
-      messages: [{ role: 'user', content: prompt }],
-      max_tokens: 4096,
-      temperature: 0.2
-    },
-    { headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' } }
-  )
-  const raw = response.data
-  const content =
-    raw?.choices?.[0]?.message?.content ||
-    raw?.choices?.[0]?.text ||
-    ''
-  let json = null
-  try {
-    json = JSON.parse(content)
-  } catch (err) {
-    json = null
+Generate test cases in markdown table format with columns: TC ID | Title | Priority | Preconditions | Steps | Expected Result. Cover positive, negative, boundary, and edge scenarios.`
+  } else {
+    prompt = `You are a helpful document assistant. Answer the user's question using ONLY the retrieved context below. Do NOT generate test cases unless explicitly asked. Be concise and accurate.
+
+Retrieved context:
+${contextText}
+
+User question: ${query}`
   }
-  return { raw: content, json }
+  try {
+    const response = await axios.post(
+      `${config.groqApiBase}/chat/completions`,
+      {
+        model: config.groqLlmModel,
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 4096,
+        temperature: 0.2
+      },
+      { headers: { Authorization: `Bearer ${config.groqApiKey}`, 'Content-Type': 'application/json' } }
+    )
+    const raw = response.data
+    const content =
+      raw?.choices?.[0]?.message?.content ||
+      raw?.choices?.[0]?.text ||
+      ''
+    let json = null
+    try {
+      json = JSON.parse(content)
+    } catch (err) {
+      json = null
+    }
+    return { raw: content, json }
+  } catch (err) {
+    const status = err.response?.status
+    if (status === 401) throw new Error('Groq API key is invalid (401 Unauthorized). Please check your Groq API key in Setup.')
+    if (status === 429) throw new Error('Groq API rate limit exceeded (429). Please wait and try again.')
+    throw new Error(`LLM generation failed: ${err.message}`)
+  }
 }
 
-export { ingestRequirements, searchSimilarRequirements, generateTestCases }
+export { ingestRequirements, searchSimilarRequirements, generateResponse as generateTestCases }

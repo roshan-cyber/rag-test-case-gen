@@ -6,6 +6,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import formidable from 'formidable'
 import pdfParse from 'pdf-parse'
+import mammoth from 'mammoth'
 import { ingestRequirements, searchSimilarRequirements, generateTestCases } from './services/rag.js'
 
 dotenv.config()
@@ -18,8 +19,38 @@ app.use(cors())
 app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ extended: true }))
 
-const loadedMistralKey = !!process.env.MISTRAL_API_KEY
-console.log(`MISTRAL_API_KEY loaded: ${loadedMistralKey}`)
+const loadedGroqKey = !!process.env.GROQ_API_KEY
+const loadedPineconeKey = !!process.env.PINECONE_API_KEY
+console.log(`GROQ_API_KEY loaded: ${loadedGroqKey}`)
+console.log(`PINECONE_API_KEY loaded: ${loadedPineconeKey}`)
+
+async function extractDocumentText(filePath, originalFilename = '', mimeType = '') {
+  const normalizedName = (originalFilename || '').toLowerCase()
+  const normalizedMime = (mimeType || '').toLowerCase()
+  const ext = path.extname(normalizedName)
+
+  if (normalizedMime.includes('pdf') || ext === '.pdf') {
+    const buffer = fs.readFileSync(filePath)
+    const parsed = await pdfParse(buffer)
+    return parsed.text || ''
+  }
+
+  if (normalizedMime.includes('wordprocessingml') || ext === '.docx') {
+    const result = await mammoth.extractRawText({ path: filePath })
+    return result.value || ''
+  }
+
+  if (normalizedMime.startsWith('text/') || ext === '.txt' || ext === '.md') {
+    return fs.readFileSync(filePath, 'utf-8')
+  }
+
+  // Fallback for plain-text uploads where the MIME type is missing or generic.
+  try {
+    return fs.readFileSync(filePath, 'utf-8')
+  } catch {
+    throw new Error('Unsupported document format. Please upload a PDF, DOCX, or TXT file.')
+  }
+}
 
 app.get('/api/modules', (req, res) => {
   const modules = JSON.parse(fs.readFileSync(path.join(__dirname, 'sample-data', 'modules.json'), 'utf-8'))
@@ -65,15 +96,16 @@ app.post('/api/upload-pdf', (req, res) => {
     }
 
     const filePath = file.filepath || file.newFilename
+    const originalFilename = file.originalFilename || file.newFilename || ''
+    const mimeType = file.mimetype || ''
     if (!filePath) {
       console.error('Unable to resolve uploaded file path', file)
       return res.status(500).json({ success: false, error: 'Unable to resolve uploaded file path', details: { file } })
     }
 
     try {
-      const buffer = fs.readFileSync(filePath)
-      const parsed = await pdfParse(buffer)
-      res.json({ success: true, text: parsed.text || '' })
+      const text = await extractDocumentText(filePath, originalFilename, mimeType)
+      res.json({ success: true, text })
     } catch (parseError) {
       console.error(parseError)
       res.status(500).json({ success: false, error: parseError.message })
@@ -94,11 +126,16 @@ app.post('/api/ingest', async (req, res) => {
 
 app.post('/api/generate', async (req, res) => {
   try {
-    const { query, sampleText } = req.body
+    const { query, sampleText, provider } = req.body
     const modules = JSON.parse(fs.readFileSync(path.join(__dirname, 'sample-data', 'modules.json'), 'utf-8'))
-    const vectorResults = await searchSimilarRequirements(query)
-    const output = await generateTestCases(query, modules, sampleText, vectorResults)
-    res.json({ success: true, output })
+
+    if (sampleText && sampleText.trim()) {
+      await ingestRequirements(sampleText, provider)
+    }
+
+    const vectorResults = await searchSimilarRequirements(query, provider)
+    const output = await generateTestCases(query, modules, sampleText, vectorResults, provider)
+    res.json({ success: true, output, retrieval: vectorResults })
   } catch (error) {
     console.error(error)
     res.status(500).json({ success: false, error: error.message })

@@ -1,79 +1,109 @@
-# RAG Test Case Generator for E-Commerce Portal
+# RAG Test Case Generator
 
-A full-stack RAG pipeline that generates test cases for an e-commerce portal using Mistral embeddings for vector search and Groq (LLaMA 3.3) for test case generation.
+A full-stack RAG-based test case generator that combines:
+- Pinecone for vector storage and embeddings (`multilingual-e5-large`)
+- Groq-hosted LLM generation for test-case output
+- A modern setup-first UI for provider and model selection
+
+## What the app does
+
+- PDF upload and text extraction (PDF, DOCX, TXT)
+- Requirement text chunking and embedding via Pinecone Inference API
+- Semantic vector search over ingested chunks using Pinecone
+- LLM test-case generation using Groq
+- General-purpose Q&A over uploaded documents
+- A polished dashboard UI showing the end-to-end RAG flow
 
 ## Architecture
 
-| Role | Provider |
-|------|----------|
-| Embeddings | Mistral (`mistral-embed`) |
-| Vector search | In-memory cosine similarity |
-| LLM generation | Groq (`llama-3.3-70b-versatile`) |
+### Local development
+- Frontend: React 18 + Vite (port `8000`)
+- Backend: Node.js + Express (port `8001`)
+- Vector DB: Pinecone (cloud-hosted, `multilingual-e5-large` embeddings, 1024 dimensions)
+- LLM: Groq (OpenAI-compatible API)
 
-## What it includes
+### Vercel deployment
+Serverless endpoints under `api/`:
+- `/api/upload-pdf` — PDF text extraction
+- `/api/generate` — Ingestion, retrieval, and LLM generation
+
+## UI workflow
+
+1. Open Setup and enter your Groq and Pinecone API keys
+2. Click **Test Connection** to validate both providers
+3. Upload a BRD document (PDF, DOCX, or TXT)
+4. Ask questions or request test cases (e.g. "Generate 500 test cases")
+5. Inspect retrieved context and generated output
+
+### UI input fields
+- **User Request**: the instruction or prompt (general Q&A, or test case generation)
+- **Requirement Context**: the extracted BRD or requirement text
+
+## What is included
+
+- **Frontend** (React + Vite):
+  - Setup-first credentials and model selection UI
+  - Professional dashboard layout
+  - Retrieval context visibility
+  - Generated test-case table rendering
 
 - **Backend** (Node.js + Express):
-  - PDF upload and text extraction (formidable + pdf-parse)
-  - In-memory vector store with Mistral embeddings
-  - Groq LLM for test case generation via OpenAI-compatible API
-  - Sample e-commerce BRD content and module definitions
-- **Frontend** (React + Vite):
-  - Upload BRD PDF or use bundled sample PDF
-  - Generate 500 test cases with markdown table output
-  - Dark theme UI
-- A generation script to create 1000 synthetic e-commerce test cases across 10 modules
+  - PDF/DOCX/TXT extraction with `formidable` + `pdf-parse` + `mammoth`
+  - Chunking and embedding via Pinecone Inference API
+  - Pinecone vector storage and semantic search
+  - Groq chat-completion generation
 
-## Installation
+- **Vercel-ready serverless routes**:
+  - `api/*.js` endpoints for serverless deployment
 
-1. Copy `.env.example` to `.env` and set your keys:
+## Local Setup
+
+1. Copy `.env.example` to `.env`:
    ```bash
    cp .env.example .env
    ```
-   - You need a [Mistral API key](https://console.mistral.ai/) (for embeddings)
-   - You need a [Groq API key](https://console.groq.com/) (for LLM generation)
-   - `.env` is gitignored and will not be committed.
 
 2. Install dependencies:
    ```bash
    npm install
    ```
 
-3. Start the app:
+3. Start the app locally:
    ```bash
    npm run dev
    ```
 
-4. Open the UI at `http://localhost:8000`
+4. Open the frontend at:
+   ```text
+   http://localhost:8000
+   ```
 
-> The frontend runs on port `8000` and proxies API calls to the backend on port `8001`.
-
-## API
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/modules` | Returns the e-commerce module list |
-| GET | `/api/sample-requirement` | Returns sample BRD text |
-| GET | `/api/sample-pdf` | Parses bundled sample PDF and returns extracted text |
-| POST | `/api/upload-pdf` | Upload a BRD PDF and extract text |
-| POST | `/api/ingest` | Ingest requirement text into vector store |
-| POST | `/api/generate` | Generate test cases using RAG + Groq LLM |
-
-## Generate 1000 test cases locally
-
-```bash
-npm run generate
-```
-
-Generated files are written to `backend/sample-data/generated-test-cases.json` and `.csv`.
+> The Vite frontend runs on port `8000` and proxies API calls to the backend on port `8001`.
 
 ## Environment Variables
 
 | Variable | Description |
 |----------|-------------|
-| `MISTRAL_API_KEY` | Your Mistral API key |
-| `MISTRAL_API_BASE` | `https://api.mistral.ai` |
-| `MISTRAL_EMBED_MODEL` | `mistral-embed` |
-| `GROQ_API_KEY` | Your Groq API key |
-| `GROQ_API_BASE` | `https://api.groq.com/openai/v1` |
-| `GROQ_LLM_MODEL` | `llama-3.3-70b-versatile` |
-| `PORT` | Backend port (default `8001`) |
+| `GROQ_API_KEY` | Your Groq API key for LLM generation |
+| `GROQ_API_BASE` | Groq OpenAI-compatible API base URL |
+| `GROQ_LLM_MODEL` | Groq LLM model to use |
+| `PINECONE_API_KEY` | Your Pinecone API key for vector DB and embeddings |
+| `PINECONE_INDEX` | Pinecone index name (default: `rag-test-cases`) |
+| `PINECONE_NAMESPACE` | Pinecone namespace (default: `default`) |
+| `PORT` | Local backend port (default `8001`) |
+| `VITE_API_BASE` | Frontend API base for local or Vercel routing |
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/upload-pdf` | Uploads a PDF and extracts text |
+| POST | `/api/generate` | Runs ingestion, retrieval, and LLM generation |
+
+## Deployment Notes
+
+For a public deployment, the recommended structure is:
+- Vercel for the frontend
+- Vercel serverless API routes for the API endpoints
+
+For a fully persistent enterprise-grade RAG pipeline, a separate backend service is still recommended.

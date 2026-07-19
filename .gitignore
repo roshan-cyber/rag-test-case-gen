@@ -1,11 +1,34 @@
+# dependencies
 node_modules/
+
+# build output
 dist/
+.vercel/
+
+# vite
 .vite/
+
+# environment variables
 .env
+.env.local
+.env.*.local
+
+# OS
 .DS_Store
+Thumbs.db
+
+# debug logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# uploads (local dev only)
 backend/uploads/
+tmp-upload.txt
+
+# legacy flow definitions
+RAG_Test_Case_Generator.json
+
+# generated test cases
 backend/sample-data/generated-test-cases.json
 backend/sample-data/generated-test-cases.csv
