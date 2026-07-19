@@ -108,7 +108,7 @@ function App() {
     try {
       setPipelineStep(2)
       setStatus('Extracting requirement text...')
-      const res = await axios.post(`${API_BASE}/upload-pdf`, formData)
+      const res = await axios.post(`${API_BASE}/upload-pdf`, formData, { timeout: 120000 })
       if (res.data.success) {
         setSampleText(res.data.text)
         setRetrievalContext([])
@@ -124,7 +124,9 @@ function App() {
       }
     } catch (err) {
       setPipelineStep(0)
-      setStatus(err.message || 'PDF upload error')
+      setStatus(err.code === 'ECONNABORTED'
+        ? 'Upload timed out. The file may be too large or the server is cold-starting.'
+        : err.response?.data?.error || err.message || 'PDF upload error')
     } finally {
       setLoading(false)
     }
@@ -146,7 +148,7 @@ function App() {
       const res = await axios.post(`${API_BASE}/generate`, {
         query,
         provider
-      })
+      }, { timeout: 120000 })
       setPipelineStep(5)
       setStatus('Generating response with LLM...')
       const raw = res.data.output?.raw || ''
@@ -159,7 +161,9 @@ function App() {
       setStatus(`Response generated using ${retrieval.length} retrieved context blocks.`)
     } catch (err) {
       setPipelineStep(0)
-      setStatus(err.message || 'Generation error')
+      setStatus(err.code === 'ECONNABORTED'
+        ? 'Generation request timed out. Try a shorter document or simpler query.'
+        : err.response?.data?.error || err.message || 'Generation error')
     } finally {
       setLoading(false)
     }
@@ -171,18 +175,26 @@ function App() {
       return
     }
 
+    if (!provider.groqApiKey || !provider.pineconeApiKey) {
+      setConnectionStatus('Please enter both your Groq API Key and Pinecone API Key before testing.')
+      return
+    }
+
     setTesting(true)
     setConnectionStatus('Testing your Groq and Pinecone configuration...')
     try {
       await axios.post(`${API_BASE}/generate`, {
         query: 'Test connection only',
         provider
-      })
+      }, { timeout: 60000 })
       setConnectionStatus('Connection successful. Groq and Pinecone are configured correctly.')
       setConnectionValidated(true)
       setSetupOpen(false)
     } catch (error) {
-      setConnectionStatus(error.response?.data?.error || error.message || 'Connection test failed')
+      const msg = error.code === 'ECONNABORTED'
+        ? 'Request timed out after 60s. The server may be cold-starting or the API keys may be invalid.'
+        : error.response?.data?.error || error.message || 'Connection test failed'
+      setConnectionStatus(msg)
     } finally {
       setTesting(false)
     }
